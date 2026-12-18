@@ -7,10 +7,15 @@
   // Un codice può contenere più valori (GS1, oppure un QR con campi separati): li divide.
   function expand(codes) {
     const out = [], seen = new Set();
-    const add = (t, c, hint) => { t = t.trim(); if (t && !seen.has(t)) { seen.add(t); out.push({ t, f: c.f, y: c.y, hint }); } };
+    const add = (t, c, hint) => { t = t.trim(); if (!t) return; if (!seen.has(t)) { seen.add(t); out.push({ t, f: c.f, y: c.y, hint }); } else if (hint) out.find((o) => o.t === t).hint ||= hint; };
     const tag = (t, c) => { const s = t.match(K_SER), m = t.match(K_MOD); if (s) add(s[1], c, 'serial'); else if (m) add(m[1], c, 'model'); else return false; return true; };
     for (const c of codes) {
       const t = c.t.trim(), gs = [...t.matchAll(/\((\d{2,4})\)([^(]+)/g)];
+      // formato industriale ISO 15434 (QR Huawei e simili): 1P = codice articolo, S = seriale
+      if (/^\[\)>/.test(t)) { for (const x of t.split(/[\x1c-\x1e\x04␜␝␞␄]/)) { const m = x.match(/^(\d{0,2}[A-Z])(.+)$/); if (m && /^(1P|P|S|3S)$/.test(m[1])) add(m[2], c, /S$/.test(m[1]) ? 'serial' : m[1] === '1P' ? 'model' : undefined); } continue; }
+      const di = t.match(/^\((\d{0,2}S)\)\s*(\S+)(?:\s+(\S+))?$/); // SIAE: (3S)articolo seriale nello stesso codice
+      if (di) { if (di[3]) { add(di[2], c, 'model'); add(di[3], c, 'serial'); } else add(di[2], c, 'serial'); continue; }
+      const dp = t.match(/^\((1?P)\)\s*(\S+)$/); if (dp) { add(dp[2], c, dp[1] === '1P' ? 'model' : undefined); continue; }
       if (gs.length && t.startsWith('(')) { for (const [, ai, v] of gs) add(v, c, ai === '21' ? 'serial' : /^(01|02|240|241)$/.test(ai) ? 'model' : undefined); continue; }
       if (!/[;,|\n\r\t?&]/.test(t) && tag(t, c)) continue;
       const parts = t.split(/[;,|\n\r\t?&]+/).map((p) => p.trim()).filter((p) => p.length > 2);
@@ -35,6 +40,8 @@
      Risponde {model, serial, codes}; un valore vuoto vuol dire "da chiedere". */
   function guess(codes, db) {
     const c = expand(codes), has = new Set(c.map((x) => x.t));
+    // seriale atteso da una bolla: il modello lo dice la bolla
+    const ex = (db.expected || []).filter((x) => has.has(x.s)); if (ex.length === 1) return { model: ex[0].m, serial: ex[0].s, codes: c };
     const us = db.units.filter((u) => has.has(u.s)), strict = us.filter((u) => has.has(u.m));
     const u = strict.length === 1 ? strict[0] : !strict.length && us.length === 1 ? us[0] : null;
     if (us.length > 1 && !u) return { model: '', serial: '', many: true, codes: c };
@@ -45,7 +52,8 @@
     const hs = c.filter((x) => x.hint === 'serial'), hm = c.filter((x) => x.hint === 'model');
     if (model) {
       const rest = c.filter((x) => x.t !== model);
-      return { model, serial: hs.length === 1 ? hs[0].t : best(rest, db.rules.find((r) => r.m === model)), codes: c };
+      const un = (db.expected || []).filter((e) => e.m === model && e.chk && db.near), nr = rest.filter((x) => un.some((e) => db.near(e.s, x.t))); // lettura incerta in bolla
+      return { model, serial: hs.length === 1 ? hs[0].t : nr.length === 1 ? nr[0].t : best(rest, db.rules.find((r) => r.m === model)), codes: c };
     }
     if (hm.length === 1) model = hm[0].t;
     let serial = hs.length === 1 ? hs[0].t : '';

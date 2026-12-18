@@ -19,6 +19,14 @@
   <p id="hint" role="status" hidden></p></div>
  <div class="row nowrap"><button id="use" class="pri grow" hidden></button><button id="manual" class="grow">Scrivi i codici</button><label class="btn grow">Da una foto<input type="file" id="photo" accept="image/*"></label></div>
 </section>
+<section id="bolle" hidden>
+ <h2>Bolle in arrivo</h2>
+ <label class="btn pri big">Fotografa la bolla<input type="file" id="b-cam" accept="image/*" capture="environment"></label>
+ <div class="row nowrap"><label class="btn grow">Da foto già fatte<input type="file" id="b-gal" accept="image/*" multiple></label><button id="b-new" class="grow">Scrivi a mano</button></div>
+ <p id="b-msg" role="status">Foglio intero, dall’alto, senza ombre. La lettura avviene sul telefono.</p>
+ <button id="b-draft" class="pri" hidden>Riprendi la bolla non salvata</button>
+ <div id="b-list" class="list"></div>
+</section>
 <section id="giacenze" hidden>
  <input id="q" type="search" placeholder="Cerca modello, nome, seriale o posizione" aria-label="Cerca">
  <div class="row sp"><div class="row" id="filt"><button data-f="all">Tutti</button><button data-f="low">Sotto scorta</button><button data-f="x">Da posizionare</button></div><button id="csv">Esporta</button></div>
@@ -35,9 +43,10 @@
 </main>
 <nav aria-label="Sezioni">
 <a href="#scansiona"><svg viewBox="0 0 24 24"><path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5M8 8v8M12 8v8M16 8v8"/></svg>Scansiona</a>
+<a href="#bolle"><svg viewBox="0 0 24 24"><path d="M5 2.5h10l4 4v15H5zM15 2.5v4h4M8.5 11h7M8.5 14.5h7M8.5 18h4"/></svg>Bolle</a>
 <a href="#giacenze"><svg viewBox="0 0 24 24"><path d="M3 8l9-5 9 5v9l-9 5-9-5zM3 8l9 5 9-5M12 13v9"/></svg>Giacenze</a>
 <a href="#mappa"><svg viewBox="0 0 24 24"><path d="M3 3h18v18H3zM7 7h4v10H7zM15 7h2v10h-2z"/></svg>Mappa</a>
 <a href="#movimenti"><svg viewBox="0 0 24 24"><path d="M4 8h15l-4-4M20 16H5l4 4"/></svg>Movimenti</a></nav>
 <dialog id="dlg" aria-label="Scheda"><div id="sheet"></div></dialog>
 <div id="toast" role="status" hidden></div>
-<script src="logic.js"></script><script src="app.js"></script></body></html>
+<script src="logic.js"></script><script src="bolla.js"></script><script src="app.js"></script></body></html>

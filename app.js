@@ -5,8 +5,8 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), rid = () => Math.random(
 const cmp = (a, b) => String(a).localeCompare(String(b), 'it', { numeric: true, sensitivity: 'base' });
 
 // ---------------------------------------------------------------- dati sul dispositivo (IndexedDB)
-const COLS = ['models', 'map', 'rules', 'cfg'];
-let S = { models: {}, units: {}, map: {}, rules: {}, cfg: {}, sha: {}, dirty: {}, set: { repo: '', token: '', branch: 'main', who: '' } };
+const COLS = ['models', 'map', 'rules', 'cfg'], EVERY = [...COLS, 'bolle', 'units'];
+let S = { models: {}, units: {}, map: {}, rules: {}, cfg: {}, bolle: {}, sha: {}, dirty: {}, set: { repo: '', token: '', branch: 'main', who: '' } };
 const idb = new Promise((y, n) => { const r = indexedDB.open('kosmos', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => y(r.result); r.onerror = () => n(r.error); });
 let saving = false, again = false;
 async function save() {
@@ -22,7 +22,7 @@ const get = (c, id) => { const o = Object.hasOwn(S[c], id) ? S[c][id] : null; re
 function put(c, o) {
   const old = Object.hasOwn(S[c], o.id) ? S[c][o.id] : null;
   S[c][o.id] = { ...o, at: Math.max(Date.now(), (old?.at || 0) + 1) };
-  S.dirty[c === 'units' ? 'units-' + L.shard(o.id) : 'base'] = 1; save(); schedule();
+  S.dirty[c === 'units' ? 'units-' + L.shard(o.id) : c === 'bolle' ? 'bolle' : 'base'] = 1; save(); schedule();
 }
 const del = (c, id) => { const o = S[c][id]; if (o) put(c, { ...o, del: true }); };
 
@@ -47,14 +47,14 @@ function beep(ok = true) { try { navigator.vibrate?.(ok ? 60 : [60, 60, 60]); ac
 
 // ---------------------------------------------------------------- movimenti
 const OPN = { in: 'Entrata', out: 'Uscita', mv: 'Spostamento', undo: 'Annullamento' };
-function act(op, m, s, to) {
+function act(op, m, s, to, b, quiet) {
   const id = uid(m, s), prev = get('units', id), raw = Object.hasOwn(S.units, id) ? S.units[id] : null, e = { t: Date.now(), o: op, ...(S.set.who ? { by: S.set.who } : {}) };
   if (op === 'out' || op === 'mv') e.a = prev.loc;
   if (op === 'in' || op === 'mv') e.b = to;
   // il nome della posizione resta leggibile nello storico anche se lo scaffale cambia
   if (e.a) e.an = locN(e.a); if (e.b) e.bn = locN(e.b);
-  const n = { id, m, s, st: op === 'out' ? 'out' : 'in', loc: op === 'out' ? NO : to, h: [...(raw?.h || []), e] };
-  put('units', n); beep(); render();
+  const n = { id, m, s, st: op === 'out' ? 'out' : 'in', loc: op === 'out' ? NO : to, ...(b || raw?.b ? { b: b || raw.b } : {}), h: [...(raw?.h || []), e] };
+  put('units', n); if (quiet) return; beep(); render();
   toast(`${OPN[op]}: ${s}`, 'Annulla', () => {
     const cur = S.units[id], h = [...cur.h, { t: Date.now(), o: 'undo', ...(S.set.who ? { by: S.set.who } : {}) }];
     put('units', prev ? { ...prev, h } : { ...cur, h, del: true }); render(); toast('Annullato.');
@@ -105,7 +105,7 @@ function paint(codes, k, g) {
   const c = o.getContext('2d'); c.scale(d * k, d * k); c.lineWidth = 4 / k; c.lineJoin = 'round';
   for (const x of codes) { c.strokeStyle = g && (x.t === g.model || x.t === g.serial) ? '#3ddc84' : '#f36b1c'; c.beginPath(); x.p.forEach((q, i) => i ? c.lineTo(...q) : c.moveTo(...q)); c.closePath(); c.stroke(); }
 }
-const gdb = () => ({ models: live('models'), units: live('units'), rules: live('rules') });
+const gdb = () => ({ models: live('models'), units: live('units'), rules: live('rules'), expected: openB().flatMap((b) => b.rows.flatMap((r) => r.ser.filter((x) => !got(b, r, x.s)).map((x) => ({ m: r.m, s: x.s, chk: x.chk })))), near: Bolla.near });
 function hint(t) { $('hint').textContent = t || 'Inquadra tutta l’etichetta'; }
 function found(codes, k) {
   const now = Date.now(), jn = codes.map((c) => parseJoin(c.t)).find(Boolean); if (jn) return open('join', jn);
@@ -113,7 +113,7 @@ function found(codes, k) {
   for (const [t, o] of seen) if (now - o.last > 2500) seen.delete(t);
   const sure = [...seen.values()].filter((o) => o.n > 1).sort((a, b) => a.y - b.y), g = L.guess(sure, gdb()); paint(codes, k, g);
   if (done.s && codes.some((c) => c.t.includes(done.s))) done.t = now;
-  if (done.s && now - done.t < 2500) { $('use').hidden = true; $('manual').hidden = false; return hint('Fatto. Passa alla prossima scatola'); } done.s = '';
+  if (done.s && now - done.t < 2500) { $('use').hidden = true; $('manual').hidden = false; return hint('Fatto' + (done.m ? ', ' + done.m : '') + '. Passa alla prossima scatola'); } done.s = '';
   $('use').hidden = !sure.length; $('manual').hidden = !!sure.length; $('use').textContent = g.codes.length === 1 ? 'Usa questo codice' : `Scegli tra ${g.codes.length} codici`; $('use').onclick = () => pickCodes(g);
   if (g.many) return hint('Vedo più scatole: avvicinati a una sola');
   if (g.model && g.serial) { const key = g.model + '|' + g.serial; stableN = key === stable ? stableN + 1 : 0; stable = key; hint(g.serial); if (stableN >= 2) { beep(); resolve(g); } return; }
@@ -139,11 +139,48 @@ $('ops').onclick = (e) => { const b = e.target.closest('[data-op]'); if (b) { op
 $('locb').onclick = () => open('loc', { cur: loc, then: (l) => { loc = l; close(); } });
 function rScan() { $('ops').querySelectorAll('button').forEach((b) => { b.className = b.dataset.op === op ? 'on' : ''; b.setAttribute('aria-pressed', b.dataset.op === op); }); if (loc !== NO && !el(split(loc).el)) loc = NO; $('locb').hidden = op === 'out' || op === 'find'; $('loct').textContent = locN(loc); if (!stream && localStorage.getItem('kosmos.cam') && !rScan.tried) { rScan.tried = true; camStart(); } }
 
+// ---------------------------------------------------------------- bolle
+// Una bolla è {id, num, note, rows:[{m, name, q, ser:[{s, chk}]}]}. Un pezzo è arrivato quando la sua scheda porta l'id della bolla.
+const openB = () => live('bolle').filter((b) => !b.closed), got = (b, r, s) => get('units', uid(r.m, s))?.b === b.id;
+const gotN = (b, r) => live('units').filter((u) => u.b === b.id && u.m === r.m).length, want = (r) => Math.max(r.q || 0, r.ser.length);
+const prog = (b) => b.rows.reduce((a, r) => [a[0] + Math.min(gotN(b, r), want(r)), a[1] + want(r)], [0, 0]);
+// Cerca il pezzo nelle bolle aperte: uguale, quasi uguale (lettura incerta), oppure solo il modello.
+function expect(m, s) {
+  let model = null;
+  for (const b of openB()) for (const r of b.rows) {
+    if (r.ser.some((x) => x.s === s)) return { b, r, s }; if (r.m !== m) continue;
+    const l = r.ser.filter((x) => !got(b, r, x.s) && (Bolla.key(x.s) === Bolla.key(s) || (x.chk && Bolla.near(x.s, s)))); if (l.length === 1) return { b, r, s: l[0].s, fix: true };
+    if (gotN(b, r) < want(r)) model ||= { b, r };
+  }
+  return model;
+}
+function receive(x, m, s, to, quiet) { // se l'etichetta corregge la bolla, la bolla si aggiorna
+  if (x?.fix) put('bolle', { ...x.b, rows: x.b.rows.map((r) => r === x.r ? { ...r, ser: r.ser.map((q) => q.s === x.s ? { s } : q) } : r) });
+  act('in', m, s, to, x?.b.id, quiet);
+}
+const bt = (b) => b.num || 'Bolla senza numero';
+let draft = null, reading = false;
+function rBolle() {
+  $('b-draft').hidden = !draft || reading; $('b-list').innerHTML = live('bolle').sort((a, b) => !!a.closed - !!b.closed || b.t - a.t).map((b) => { const [n, t] = prog(b); return `<button class="it" data-b="${esc(b.id)}"><span><b>${esc(bt(b))}</b><br><span class="code">${esc([b.note, new Date(b.t).toLocaleDateString('it-IT')].filter(Boolean).join(', '))}</span></span><span class="num">${n}<small style="font-size:16px;font-weight:500"> di ${t}</small></span><span class="chips"><span class="chip${!b.closed && n < t ? ' w' : ''}">${b.closed ? 'Chiusa' : n >= t ? 'Tutto arrivato' : `Mancano ${t - n}`}</span></span></button>`; }).join('') || '<p class="mut">Ancora nessuna bolla. Dopo la foto controlli l’elenco, poi spunti le scatole scansionandole.</p>';
+}
+async function readB(e) {
+  const fs = [...e.target.files]; e.target.value = ''; if (!fs.length || reading) return; reading = true; const d = draft = { num: '', note: '', rows: [], total: 0 }, M = $('b-msg');
+  document.querySelectorAll('#bolle .btn').forEach((b) => { b.style.opacity = .5; }); $('b-draft').hidden = true;
+  try {
+    for (const [i, f] of fs.entries()) { const r = await Bolla.read(f, (t) => { M.textContent = (fs.length > 1 ? `Foglio ${i + 1} di ${fs.length}. ` : '') + t; }, (c) => decode(c.getContext('2d').getImageData(0, 0, c.width, c.height)), d.rows[d.rows.length - 1]); d.num ||= r.num; d.total ||= r.total; d.rows.push(...r.rows); }
+    for (const r of d.rows) { const k = model(r.m) || live('models').filter((m) => Bolla.key(m.code) === Bolla.key(r.m))[0]; if (k) { r.m = k.code; r.name = k.name; r.mchk = false; } delete r.mw; r.ser.forEach((x) => { delete x.w; }); }
+    M.textContent = ''; beep(); if (!d.rows.length) { d.rows.push({ m: '', name: '', q: 0, ser: [] }); toast('Non ho riconosciuto l’elenco dei materiali: puoi scriverlo a mano o rifare la foto.'); } open('bolla-edit', { d });
+  } catch (x) { console.error(x); draft = null; beep(false); M.textContent = x?.say || 'Lettura non riuscita. La prima volta serve la rete per scaricare il lettore; poi funziona anche senza.'; }
+  reading = false; document.querySelectorAll('#bolle .btn').forEach((b) => { b.style.opacity = ''; }); if (tab === 'bolle') rBolle();
+}
+$('b-cam').onchange = $('b-gal').onchange = readB; $('b-draft').onclick = () => open('bolla-edit', { d: draft });
+$('b-new').onclick = () => { if (!reading) open('bolla-edit', { d: draft = { num: '', note: '', rows: [{ m: '', name: '', q: 0, ser: [] }], total: 0 } }); };
+
 // ---------------------------------------------------------------- schede
 function open(k, a = {}) { sheet = { k, a }; $('sheet').innerHTML = T[k](a); B[k]?.(a); if (!$('dlg').open) $('dlg').showModal(); $('dlg').scrollTop = 0; }
 const close = () => $('dlg').close();
 $('dlg').onclose = () => { sheet = null; document.body.append($('toast')); if (stream) reset(); render(); };
-$('dlg').onclick = (e) => { if (e.target.closest('[data-x]') || (e.target === $('dlg') && !['codes', 'model-edit', 'settings'].includes(sheet?.k))) close(); };
+$('dlg').onclick = (e) => { if (e.target.closest('[data-x]') || (e.target === $('dlg') && !['codes', 'model-edit', 'settings', 'bolla-edit'].includes(sheet?.k))) close(); };
 const head = (t, s = '') => `<div class="row sp nowrap" style="align-items:start"><div><h3 style="overflow-wrap:anywhere">${t}</h3>${s}</div><button data-x>Chiudi</button></div>`;
 const mname = (c) => model(c)?.name || c;
 const front = (e, cur, info) => { let h = `<div class="scroll"><div class="front" style="grid-template-columns:repeat(${e.bays},72px)">`; for (let l = e.levels; l; l--) for (let b = 1; b <= e.bays; b++) { const k = `${e.id}.${b}.${l}`, n = inS((u) => u.loc === k).length; h += `<button data-l="${esc(k)}" class="${n ? 'full' : ''}${k === cur ? ' cur' : ''}"${info && !info(k) ? ' style="opacity:.45"' : ''}>${b}-${l}<span>${n ? n + ' pz' : 'vuoto'}</span></button>`; } return h + '</div></div><p class="mut small">Visto di fronte: campata e ripiano, il ripiano 1 è in basso.</p>'; };
@@ -151,13 +188,13 @@ const opt = (v, t) => `<option value="${esc(v)}">${esc(t)}</option>`;
 const T = {
   codes: ({ codes, model: m, serial: s }) => head(codes.length ? 'Quale codice è cosa?' : 'Scrivi i codici', codes.length ? '<p class="mut small">Basta dirlo una volta: la prossima etichetta dello stesso modello la riconosco da solo.</p>' : '')
     + codes.map((c, i) => `<div class="cd"><b>${esc(c.t)}</b><div class="two"><button data-r="model" data-i="${i}">Modello</button><button data-r="serial" data-i="${i}">Seriale</button></div></div>`).join('')
-    + `<form id="cf" class="stack"><label class="f">Codice modello<input id="c-model" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="200" value="${esc(m)}" list="ml"></label><datalist id="ml">${live('models').map((x) => opt(x.code, x.name)).join('')}</datalist><label class="f">Numero di serie<input id="c-serial" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="200" value="${esc(s)}"></label><label class="f" id="c-newl">Nome del materiale<input id="c-name" autocomplete="off" maxlength="100" placeholder="Modello nuovo: dagli un nome"></label><button class="pri big">Continua</button></form>`,
+    + `<form id="cf" class="stack"><label class="f">Codice modello<input id="c-model" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="200" value="${esc(m)}" list="ml"></label><datalist id="ml">${live('models').map((x) => opt(x.code, x.name)).join('')}</datalist><label class="f">Numero di serie<input id="c-serial" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="200" value="${esc(s)}"></label><label class="f" id="c-newl">Nome del materiale<input id="c-name" autocomplete="off" maxlength="100" placeholder="Modello nuovo: dagli un nome" value="${esc((codes.find((c) => !c.hint && c.t !== m && c.t !== s && /[A-Za-z]{2,}.*\s.*[A-Za-z]{2,}/.test(c.t) && c.t.length > 10) || {}).t || '')}"></label><button class="pri big">Continua</button></form>`,
   confirm: ({ m, s, codes }) => {
-    const u = unit(m, s), isIn = u?.st === 'in', here = isIn && u.loc === loc; let t, b = '';
+    const x = op === 'out' ? null : expect(m, s), u = unit(m, s), isIn = u?.st === 'in', here = isIn && u.loc === loc; let t, b = '';
     if (op === 'out') { t = isIn ? `Si trova in ${locN(u.loc)}` : 'Non risulta in giacenza'; b = isIn ? `<button class="pri big" data-do="out">Conferma uscita</button>` : `<button class="big" data-do="in">Registra un’entrata in ${esc(locN(loc))}</button>`; }
     else if (isIn) { t = `Già in giacenza in ${locN(u.loc)}`; b = here ? '' : `<button class="pri big" data-do="mv">Sposta in ${esc(locN(loc))}</button>`; }
     else { t = u ? 'Era uscito: rientra' : op === 'find' ? 'Non registrato' : op === 'mv' ? 'Non ancora registrato' : 'Nuovo seriale'; b = `<button class="pri big" data-do="in">Entrata in ${esc(locN(loc))}</button>`; }
-    return head(esc(mname(m)), `<p class="code">Modello ${esc(m)}</p>`) + `<div><p class="mut small">Numero di serie</p><p class="num" style="font-size:24px;overflow-wrap:anywhere">${esc(s)}</p></div><p>${esc(t)}</p>${b}<div class="row">${op === 'out' && isIn ? '' : '<button class="grow" id="chl">Cambia posizione</button>'}${codes?.length ? '<button class="grow" id="chc">Correggi i codici</button>' : ''}</div>`;
+    return head(esc(mname(m)), `<p class="code">Modello ${esc(m)}</p>`) + `<div><p class="mut small">Numero di serie</p><p class="num" style="font-size:24px;overflow-wrap:anywhere">${esc(s)}</p></div><p>${esc(t)}</p>${x && !isIn ? `<p class="chip${x.fix ? ' w' : ''}">Bolla ${esc(bt(x.b))}: ${x.fix ? `era letto ${esc(x.s)}, lo correggo con questo` : x.s ? 'previsto' : 'modello previsto, seriale non indicato'}</p>` : ''}${b}<div class="row">${op === 'out' && isIn ? '' : '<button class="grow" id="chl">Cambia posizione</button>'}${codes?.length ? '<button class="grow" id="chc">Correggi i codici</button>' : ''}</div>`;
   },
   loc: ({ cur }) => { const p = split(cur), e = el(p.el); return head('Scegli la posizione') + `<div class="row"><button data-h="x" class="${cur === NO ? 'on' : ''}">Da posizionare</button>${holders().map((h) => `<button data-h="${esc(h.id)}" class="${h.id === p.el ? 'on' : ''}">${esc((shelf(h) ? 'Scaffale ' : '') + h.name)}</button>`).join('')}</div>${holders().length ? '' : '<p class="mut">Prima disegna scaffali e aree nella sezione Mappa.</p>'}${shelf(e) ? front(e, cur) : ''}`; },
   model: ({ code }) => {
@@ -169,6 +206,18 @@ const T = {
   unit: ({ id }) => {
     const u = get('units', id); if (!u) return head('Pezzo non trovato'); const i = u.st === 'in';
     return head(esc(u.s), `<p class="code">${esc(mname(u.m))}, modello ${esc(u.m)}</p>`) + `<p class="num" style="font-size:28px">${i ? esc(locN(u.loc)) : 'Uscito'}</p><div class="row">${i ? '<button class="pri grow" data-a="mv">Sposta</button><button class="grow" data-a="out">Uscita</button>' : '<button class="pri grow" data-a="in">Fai rientrare</button>'}<button class="grow" data-a="model">Tutto il modello</button></div><div><h3>Storia</h3><div class="list">${[...u.h].reverse().map((e) => `<div><b>${OPN[e.o]}</b> ${esc([e.an, e.bn].filter(Boolean).join(' → '))}<br><span class="code">${dt(e.t)}${e.by ? ', ' + esc(e.by) : ''}</span></div>`).join('')}</div></div><button class="bad" data-a="del">Elimina: registrato per errore</button>`;
+  },
+  'bolla-edit': ({ d }) => {
+    const n = d.rows.reduce((a, r) => a + want(r), 0), c = d.rows.reduce((a, r) => a + r.ser.filter((x) => x.chk).length + (r.mchk ? 1 : 0), 0);
+    return head('Controlla la bolla', `<p class="small">${d.rows.length} materiali, ${n} pezzi${d.total ? (d.total === n ? ', come il totale scritto' : `. <b class="bad">Il totale scritto è ${d.total}</b>`) : ''}.${c ? ` <b class="bad">${c} da controllare</b>` : ''}</p>`) + `<div class="two"><label class="f">Numero bolla<input data-k="num" autocomplete="off" maxlength="40" value="${esc(d.num)}"></label><label class="f">Fornitore o note<input data-k="note" autocomplete="off" maxlength="60" value="${esc(d.note)}"></label></div>`
+      + d.rows.map((r, i) => `<div class="cd" data-i="${i}">${r.mimg && r.mchk ? `<img class="crop" src="${r.mimg}" alt="Ritaglio della foto">` : ''}<label class="f">Codice modello${r.mchk ? ' <span class="bad">da controllare</span>' : ''}<input data-k="m" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="200" value="${esc(r.m)}"></label><div class="two" style="grid-template-columns:minmax(0,1fr) 84px"><label class="f">Materiale<input data-k="name" autocomplete="off" maxlength="100" value="${esc(r.name)}"></label><label class="f">Quantità<input data-k="q" inputmode="numeric" autocomplete="off" value="${r.q || ''}"></label></div>${r.q && r.q !== r.ser.length ? `<p class="bad small"><b>${r.ser.length < r.q ? `${r.ser.length} seriali su ${r.q}: quelli che mancano li leggi dalle etichette` : `${r.ser.length} seriali ma quantità ${r.q}`}</b></p>` : ''}${r.ser.map((x, j) => `<div data-j="${j}">${x.chk && x.img ? `<img class="crop" src="${x.img}" alt="Ritaglio della foto"><p class="bad small"><b>Confronta con la foto, poi tocca Va bene</b></p>` : ''}<div class="row nowrap"><input data-k="s" aria-label="Numero di serie" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="200" value="${esc(x.s)}">${x.chk ? '<button class="pri" data-e="ok" style="flex:none">Va bene</button>' : ''}<button data-e="rs" aria-label="Togli seriale" style="flex:none">×</button></div></div>`).join('')}<div class="row"><button class="grow" data-e="as">+ Seriale</button><button class="grow bad" data-e="rr">Togli materiale</button></div></div>`).join('')
+      + '<button data-e="ar">+ Materiale</button><button class="pri big" data-e="save">Salva la bolla</button>';
+  },
+  bolla: ({ id }) => {
+    const b = get('bolle', id); if (!b) return head('Bolla non trovata'); const [n, t] = prog(b), pend = b.rows.flatMap((r) => r.ser.filter((x) => !got(b, r, x.s)));
+    return head(esc(bt(b)), b.note ? `<p class="code">${esc(b.note)}</p>` : '') + `<p class="num" style="font-size:34px">${n} <small style="font-size:16px;font-weight:500">di ${t} pezzi arrivati</small></p>${b.closed ? '' : `<button class="pri big" id="b-scan">Scansiona le scatole</button>${pend.length ? `<button id="b-all">Carica i ${pend.length} rimasti senza scansione</button>` : ''}`}`
+      + b.rows.map((r) => { const x = live('units').filter((u) => u.b === id && u.m === r.m && !r.ser.some((q) => q.s === u.s)); return `<div><b>${esc(r.name || r.m)}</b><br><span class="code">${esc(r.m)}, ${gotN(b, r)} di ${want(r)}</span><div class="list">${[...r.ser, ...x].map((q) => { const u = unit(r.m, q.s), ok = u?.b === id; return `<button class="it" ${ok ? `data-u="${esc(u.id)}"` : 'disabled style="opacity:1"'}><b>${esc(q.s)}</b><span class="chip${ok ? '' : ' w'}">${ok ? (u.st === 'in' ? esc(locN(u.loc)) : 'Uscito') : u?.st === 'in' ? 'Già in giacenza' : q.chk ? 'In arrivo, da controllare' : 'In arrivo'}</span></button>`; }).join('')}</div></div>`; }).join('')
+      + `<div class="row"><button class="grow" id="b-edit">Modifica</button><button class="grow" id="b-close">${b.closed ? 'Riapri' : 'Chiudi bolla'}</button></div><button class="bad" id="b-del">Elimina bolla</button>`;
   },
   ask: ({ t, p, y }) => head(esc(t)) + `<p>${esc(p)}</p><button class="pri big" id="yes">${esc(y)}</button>`,
   settings: () => head('Impostazioni') + `<form id="sf" class="stack"><label class="f">Il tuo nome nello storico (facoltativo)<input id="s-who" maxlength="30" autocomplete="off" value="${esc(S.set.who)}"></label><h3>Dati condivisi</h3><p class="small" id="s-st">${esc(stText())}</p><label class="f">Repository privato dei dati<input id="s-repo" placeholder="nome/kosmos-dati" autocapitalize="off" autocomplete="off" spellcheck="false" value="${esc(S.set.repo)}"></label><label class="f">Token di accesso<input id="s-token" type="password" autocomplete="off" placeholder="github_pat_…" value="${esc(S.set.token)}"></label><button class="pri big">Salva e collega</button></form>${S.set.repo ? '<button id="s-share">Collega un altro dispositivo</button>' : '<p class="mut small">Se KOSMOS è già collegato su un altro telefono, inquadra il suo QR dalla sezione Scansiona.</p>'}<h3>Copia di sicurezza</h3><div class="row"><button class="grow" id="s-exp">Scarica copia</button><label class="btn grow">Ripristina<input type="file" id="s-imp" accept=".json,application/json"></label></div>`,
@@ -192,7 +241,7 @@ const B = {
     };
   },
   confirm: (a) => {
-    $('sheet').querySelectorAll('[data-do]').forEach((b) => { b.onclick = () => { done = { s: a.s, t: Date.now() }; const r = a.codes?.length && L.learn(get('rules', 'r:' + a.m), a.m, a.s, a.codes); if (r && L.canon({ ...r, at: 0 }) !== L.canon({ ...get('rules', r.id), at: 0 })) put('rules', r); close(); act(b.dataset.do, a.m, a.s, loc); }; });
+    $('sheet').querySelectorAll('[data-do]').forEach((b) => { b.onclick = () => { done = { s: a.s, t: Date.now() }; const r = a.codes?.length && L.learn(get('rules', 'r:' + a.m), a.m, a.s, a.codes); if (r && L.canon({ ...r, at: 0 }) !== L.canon({ ...get('rules', r.id), at: 0 })) put('rules', r); const x = b.dataset.do === 'in' && expect(a.m, a.s); close(); x ? receive(x, a.m, a.s, loc) : act(b.dataset.do, a.m, a.s, loc); if (x) { const n = get('bolle', x.b.id), [g, w] = prog(n); if (g >= w) toast(`Bolla ${bt(n)} completa: ${w} pezzi.`); else done.m = `${g} di ${w} dalla bolla`; } }; });
     if ($('chl')) $('chl').onclick = () => open('loc', { cur: loc, then: (l) => { loc = l; open('confirm', a); } });
     if ($('chc')) $('chc').onclick = () => open('codes', { codes: a.codes, model: a.m, serial: a.s });
   },
@@ -210,6 +259,29 @@ const B = {
     const u = get('units', id); if (!u) return; const pick = (o) => open('loc', { cur: u.loc, then: (l) => { if (o === 'mv' && l === u.loc) return open('unit', { id }); act(o, u.m, u.s, l); open('unit', { id }); } });
     $('sheet').querySelectorAll('[data-a]').forEach((b) => { b.onclick = () => ({ mv: () => pick('mv'), in: () => pick('in'), out: () => { act('out', u.m, u.s); open('unit', { id }); }, model: () => open('model', { code: u.m }), del: () => open('ask', { t: 'Eliminare questo pezzo?', p: `${u.s} sparirà da giacenze e storico su tutti i dispositivi. Se è uscito dal magazzino usa invece Uscita.`, y: 'Elimina', go: () => { del('units', id); close(); } }) })[b.dataset.a](); });
   },
+  'bolla-edit': ({ d }) => {
+    const again = () => { const y = $('dlg').scrollTop; open('bolla-edit', { d }); $('dlg').scrollTop = y; }, at = (e) => { const r = d.rows[e.closest('[data-i]')?.dataset.i]; return [r, r?.ser[e.closest('[data-j]')?.dataset.j]]; };
+    $('sheet').oninput = (e) => { if (sheet?.k !== 'bolla-edit') return; const k = e.target.dataset.k, v = e.target.value, [r, x] = at(e.target); if (!k) return; if (k === 's') { x.s = v.trim(); x.chk = false; } else if (k === 'q') r.q = Math.max(0, parseInt(v, 10) || 0); else if (k === 'm') { r.m = v.trim(); r.mchk = false; } else (r || d)[k] = v; };
+    $('sheet').querySelectorAll('[data-e]').forEach((b) => { b.onclick = () => {
+      const [r, x] = at(b), k = b.dataset.e; if (k === 'ok') x.chk = false; if (k === 'rs') r.ser.splice(r.ser.indexOf(x), 1); if (k === 'as') r.ser.push({ s: '' }); if (k === 'rr') d.rows.splice(d.rows.indexOf(r), 1); if (k === 'ar') d.rows.push({ m: '', name: '', q: 0, ser: [] });
+      if (k !== 'save') return again();
+      const rows = d.rows.map((q) => ({ m: q.m.trim(), name: q.name.trim(), q: q.q, ser: q.ser.filter((y) => y.s).map((y) => ({ s: y.s, ...(y.chk ? { chk: true } : {}) })) })).filter((q) => q.m || q.ser.length), sn = rows.flatMap((q) => q.ser.map((y) => q.m + '|' + y.s)), dup = sn.find((y, i) => sn.indexOf(y) !== i), num = d.num.trim(), id = d.id || 'b:' + (num || rid());
+      if (!rows.length) return toast('Aggiungi almeno un materiale.'); if (rows.some((q) => !q.m)) return toast('Manca il codice modello in un materiale.'); if (new Set(rows.map((q) => q.m)).size < rows.length) return toast('Lo stesso codice modello compare due volte: uniscilo in un materiale solo.'); if (dup) return toast(`Il seriale ${dup.split('|').pop()} è scritto due volte.`);
+      if (!d.id && get('bolle', id)) return toast('Questa bolla è già registrata. Se è un’altra, cambia il numero.');
+      for (const q of rows) if (!model(q.m)) put('models', { id: 'm:' + q.m, code: q.m, name: q.name || q.m, min: 0 });
+      const old = d.id && get('bolle', d.id); put('bolle', { ...(old || { t: Date.now() }), id, num, note: d.note.trim(), rows, del: undefined }); if (d === draft) draft = null; open('bolla', { id });
+    }; });
+  },
+  bolla: ({ id }) => {
+    bindU(); const b = get('bolle', id); if (!b) return;
+    if ($('b-scan')) $('b-scan').onclick = () => { op = 'in'; close(); location.hash = 'scansiona'; };
+    if ($('b-all')) $('b-all').onclick = () => {
+      const l = b.rows.flatMap((r) => r.ser.filter((x) => !got(b, r, x.s) && unit(r.m, x.s)?.st !== 'in').map((x) => [r, x])), c = l.filter(([, x]) => x.chk).length; if (!l.length) return toast('I seriali rimasti sono già in giacenza.');
+      open('loc', { cur: loc, then: (to) => open('ask', { t: `Caricare ${l.length} pezzi in ${locN(to)}?`, p: (c ? `${c} seriali sono ancora da controllare sulla foto. ` : '') + 'Entrano con i seriali letti dalla bolla, senza confronto con le etichette.', y: 'Carica', go: () => { for (const [r, x] of l) act('in', r.m, x.s, to, id, true); beep(); open('bolla', { id }); toast(`${l.length} pezzi caricati.`); } }) });
+    };
+    $('b-edit').onclick = () => open('bolla-edit', { d: { ...structuredClone(b), total: 0 } }); $('b-close').onclick = () => { put('bolle', { ...b, closed: !b.closed }); open('bolla', { id }); };
+    $('b-del').onclick = () => open('ask', { t: 'Eliminare la bolla?', p: 'I pezzi già caricati restano in giacenza.', y: 'Elimina', go: () => { del('bolle', id); close(); } });
+  },
   ask: ({ go }) => { $('yes').onclick = go; },
   settings: () => {
     $('sf').onsubmit = async (e) => {
@@ -219,8 +291,8 @@ const B = {
       b.disabled = true; try { await connect(repo, token); toast('Collegato.'); open('settings'); } catch (x) { toast(ghMsg(x)); } b.disabled = false;
     };
     if ($('s-share')) $('s-share').onclick = () => open('share');
-    $('s-exp').onclick = () => send('kosmos-copia.json', JSON.stringify({ kosmos: 1, units: S.units, ...Object.fromEntries(COLS.map((c) => [c, S[c]])) }), 'application/json');
-    $('s-imp').onchange = async (e) => { try { const d = JSON.parse(await e.target.files[0].text()); if (d.kosmos !== 1) throw 0; for (const c of [...COLS, 'units']) if (!valid(d[c])) throw 0; for (const c of [...COLS, 'units']) L.merge(S[c], d[c]); allDirty(); save(); schedule(); close(); toast('Copia ripristinata: i dati più recenti sono rimasti.'); } catch { toast('Questo file non è una copia di KOSMOS.'); } };
+    $('s-exp').onclick = () => send('kosmos-copia.json', JSON.stringify({ kosmos: 1, ...Object.fromEntries(EVERY.map((c) => [c, S[c]])) }), 'application/json');
+    $('s-imp').onchange = async (e) => { try { const d = JSON.parse(await e.target.files[0].text()); if (d.kosmos !== 1) throw 0; d.bolle ||= {}; for (const c of EVERY) if (!valid(d[c])) throw 0; for (const c of EVERY) L.merge(S[c], d[c]); allDirty(); save(); schedule(); close(); toast('Copia ripristinata: i dati più recenti sono rimasti.'); } catch { toast('Questo file non è una copia di KOSMOS.'); } };
   },
   share: () => { const s = document.createElement('script'); const go = () => { const q = qrcode(0, 'L'); q.addData(shareLink()); q.make(); $('qr').innerHTML = q.createSvgTag({ scalable: true, margin: 0 }); }; if (self.qrcode) return go(); s.src = 'vendor/qrcode.js'; s.onload = go; document.head.append(s); },
   join: (d) => { $('j-ok').onclick = async () => { $('j-ok').disabled = true; try { await connect(d.r, d.t, d.b); close(); toast('Dispositivo collegato.'); } catch (x) { toast(ghMsg(x)); $('j-ok').disabled = false; } }; }
@@ -232,17 +304,18 @@ let filt = 'all';
 const dt = (t) => new Date(t).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' });
 function rList() {
   const q = $('q').value.trim().toLowerCase(), by = {}; for (const u of inS()) (by[u.m] ||= []).push(u);
+  const inc = {}; for (const b of openB()) for (const x of b.rows) inc[x.m] = (inc[x.m] || 0) + Math.max(0, want(x) - gotN(b, x));
   const low = (m) => m.min > 0 && (by[m.code]?.length || 0) < m.min, hit = (u) => (u.s + ' ' + locN(u.loc)).toLowerCase().includes(q);
   const r = live('models').filter((m) => (filt === 'all' || (filt === 'low' ? low(m) : by[m.code]?.some(lost))) && (!q || (m.name + ' ' + m.code).toLowerCase().includes(q) || by[m.code]?.some(hit))).sort((a, b) => cmp(a.name, b.name));
   const us = q.length > 1 ? live('units').filter((u) => u.s.toLowerCase().includes(q)).slice(0, 20) : [];
   $('list').innerHTML = us.map((u) => `<button class="it" data-u="${esc(u.id)}"><span><b>${esc(u.s)}</b><br><span class="code">${esc(mname(u.m))}</span></span><span class="chip">${u.st === 'in' ? esc(locN(u.loc)) : 'Uscito'}</span></button>`).join('') + r.map((m) => {
     const l = by[m.code] || [], n = {}; l.forEach((u) => { n[u.loc] = (n[u.loc] || 0) + 1; });
-    return `<button class="it" data-m="${esc(m.code)}"><span><b>${esc(m.name)}</b><br><span class="code">${esc(m.code)}</span></span><span class="num">${l.length}</span><span class="chips">${low(m) ? `<span class="chip w">Scorta minima ${m.min}</span>` : ''}${Object.keys(n).sort((a, b) => cmp(locN(a), locN(b))).slice(0, 8).map((k) => `<span class="chip${k === NO ? ' w' : ''}">${esc(locN(k))}: ${n[k]}</span>`).join('')}${Object.keys(n).length > 8 ? `<span class="chip">altre ${Object.keys(n).length - 8}</span>` : ''}</span></button>`;
+    return `<button class="it" data-m="${esc(m.code)}"><span><b>${esc(m.name)}</b><br><span class="code">${esc(m.code)}</span></span><span class="num">${l.length}</span><span class="chips">${low(m) ? `<span class="chip w">Scorta minima ${m.min}</span>` : ''}${inc[m.code] ? `<span class="chip">In arrivo: ${inc[m.code]}</span>` : ''}${Object.keys(n).sort((a, b) => cmp(locN(a), locN(b))).slice(0, 8).map((k) => `<span class="chip${k === NO ? ' w' : ''}">${esc(locN(k))}: ${n[k]}</span>`).join('')}${Object.keys(n).length > 8 ? `<span class="chip">altre ${Object.keys(n).length - 8}</span>` : ''}</span></button>`;
   }).join('') || `<p class="mut">${live('models').length ? 'Nessun materiale corrisponde.' : 'Ancora nessun materiale. Inquadra l’etichetta di una scatola dalla sezione Scansiona.'}</p>`;
   $('filt').querySelectorAll('button').forEach((b) => { b.className = b.dataset.f === filt ? 'on' : ''; b.setAttribute('aria-pressed', b.dataset.f === filt); });
 }
 $('q').oninput = rList; $('filt').onclick = (e) => { const b = e.target.closest('[data-f]'); if (b) { filt = b.dataset.f; rList(); } };
-document.querySelector('main').addEventListener('click', (e) => { const m = e.target.closest('[data-m]'), u = e.target.closest('[data-u]'); if (m) open('model', { code: m.dataset.m }); else if (u) open('unit', { id: u.dataset.u }); });
+document.querySelector('main').addEventListener('click', (e) => { const m = e.target.closest('[data-m]'), u = e.target.closest('[data-u]'); const b = e.target.closest('[data-b]'); if (b) open('bolla', { id: b.dataset.b }); else if (m) open('model', { code: m.dataset.m }); else if (u) open('unit', { id: u.dataset.u }); });
 const moves = () => live('units').flatMap((u) => u.h.map((e) => ({ ...e, u }))).sort((a, b) => b.t - a.t);
 function rLog() { $('log').innerHTML = moves().slice(0, 200).map((e) => `<button class="it" data-u="${esc(e.u.id)}"><span><b>${esc(e.u.s)}</b><br><span class="code">${esc(mname(e.u.m))}<br>${dt(e.t)}${e.by ? ', ' + esc(e.by) : ''}</span></span><span style="text-align:right"><b>${OPN[e.o]}</b><br><span class="code">${esc([e.an, e.bn].filter(Boolean).join(' → '))}</span></span></button>`).join('') || '<p class="mut">Qui compaiono entrate, uscite e spostamenti.</p>'; }
 const cq = (v) => { let s = typeof v === 'number' ? String(v) : String(v ?? ''); if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
@@ -344,10 +417,10 @@ async function connect(repo, token, branch) {
   if (!branch) c.branch = r.default_branch;
   Object.assign(S.set, c); S.sha = {}; allDirty(); await save(); await sync(true);
 }
-const allDirty = () => { S.dirty = { base: 1 }; for (const id of Object.keys(S.units)) S.dirty['units-' + L.shard(id)] = 1; };
-const fileOf = (n) => n === 'base' ? Object.fromEntries(COLS.map((c) => [c, S[c]])) : { units: Object.fromEntries(Object.entries(S.units).filter(([id]) => 'units-' + L.shard(id) === n)) };
+const allDirty = () => { S.dirty = { base: 1, bolle: 1 }; for (const id of Object.keys(S.units)) S.dirty['units-' + L.shard(id)] = 1; };
+const fileOf = (n) => n === 'bolle' ? { bolle: S.bolle } : n === 'base' ? Object.fromEntries(COLS.map((c) => [c, S[c]])) : { units: Object.fromEntries(Object.entries(S.units).filter(([id]) => 'units-' + L.shard(id) === n)) };
 async function pull(n, sha) {
-  const d = JSON.parse(unb64((await gh('GET', '/git/blobs/' + sha)).content)), cols = n === 'base' ? COLS : ['units']; let diff = false;
+  const d = JSON.parse(unb64((await gh('GET', '/git/blobs/' + sha)).content)), cols = n === 'base' ? COLS : n === 'bolle' ? ['bolle'] : ['units']; let diff = false;
   for (const c of cols) { if (d[c] && !valid(d[c])) throw { say: `Il file ${n}.json nel repository è danneggiato.` }; if (L.merge(S[c], d[c])) diff = true; }
   S.sha[n] = sha; return [diff, L.canon(d)];
 }
@@ -361,7 +434,7 @@ async function sync(loud) {
     for (let a = 0; ; a++) {
       try {
         const tree = (await gh('GET', `/git/trees/${encodeURIComponent(S.set.branch)}?recursive=1`)).tree, rem = {};
-        for (const f of tree) { const m = f.path.match(/^dati\/(base|units-[0-9a-f])\.json$/); if (m) rem[m[1]] = f.sha; }
+        for (const f of tree) { const m = f.path.match(/^dati\/(base|bolle|units-[0-9a-f])\.json$/); if (m) rem[m[1]] = f.sha; }
         const same = {}; for (const [n, sha] of Object.entries(rem)) if (S.sha[n] !== sha) { const [d, txt] = await pull(n, sha); diff ||= d; same[n] = txt; }
         for (const n of Object.keys(S.dirty)) {
           delete S.dirty[n]; const body = L.canon(fileOf(n)); if (same[n] === body) continue;
@@ -381,13 +454,13 @@ const shareLink = () => `${location.origin}${location.pathname}#join=${b64(JSON.
 function parseJoin(t) { const m = String(t || '').match(/#join=([\w-]+)/); if (!m) return null; try { const d = JSON.parse(unb64(m[1].replace(/-/g, '+').replace(/_/g, '/'))); return /^[\w.-]+\/[\w.-]+$/.test(d.r) && typeof d.t === 'string' && d.t ? d : null; } catch { return null; } }
 
 // ---------------------------------------------------------------- avvio
-const V = ['scansiona', 'giacenze', 'mappa', 'movimenti'];
-function render() { ({ scansiona: rScan, giacenze: rList, mappa: rMap, movimenti: rLog })[tab](); }
+const V = ['scansiona', 'bolle', 'giacenze', 'mappa', 'movimenti'];
+function render() { ({ scansiona: rScan, bolle: rBolle, giacenze: rList, mappa: rMap, movimenti: rLog })[tab](); }
 function route() {
   const j = parseJoin(location.hash); if (j) { history.replaceState(null, '', location.pathname); open('join', j); }
   const h = location.hash.slice(1), was = tab; tab = V.includes(h) ? h : 'scansiona'; V.forEach((v) => { $(v).hidden = v !== tab; });
   document.querySelectorAll('nav a').forEach((a) => a.hash === '#' + tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
-  if (tab !== 'scansiona') camStop(); else if (was !== tab) rScan.tried = false; render(); document.querySelector('main').scrollTop = 0;
+  if (tab !== 'scansiona') camStop(); else if (was !== tab) rScan.tried = false; if (tab === 'bolle') Bolla.warm(); render(); document.querySelector('main').scrollTop = 0;
 }
 $('status').onclick = () => open('settings');
 document.addEventListener('visibilitychange', () => { if (document.hidden) camStop(); else { schedule(100); if (tab === 'scansiona') { rScan.tried = false; rScan(); } } });
