@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="it"><head><meta charset="utf-8">
+<title>KOSMOS</title>
+<meta name="description" content="Giacenze di magazzino: modelli, seriali e posizioni.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1746a2">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="KOSMOS">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://api.github.com">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icons/icon.svg"><link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="style.css"></head><body>
+<header><h1>KOSMOS</h1><button id="status" class="ghost" aria-label="Impostazioni e sincronizzazione"><span id="stxt"></span><i id="dot"></i><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg></button></header>
+<main>
+<section id="scansiona">
+ <div id="ops" class="seg"><button data-op="in">Entrata</button><button data-op="out">Uscita</button><button data-op="mv">Sposta</button><button data-op="find">Cerca</button></div>
+ <button id="locb" class="line"><span>Posizione</span><b id="loct"></b></button>
+ <div id="cam"><video id="vid" playsinline muted></video><canvas id="ov"></canvas>
+  <div id="camoff"><img src="icons/icon.svg" alt="" width="104" height="104"><button id="camon" class="pri">Avvia la fotocamera</button><p id="camerr">Inquadra tutta l’etichetta: KOSMOS distingue modello e seriale.</p></div>
+  <div id="camtools" hidden><button id="torch" hidden>Luce</button><button id="zoomb" hidden>2×</button></div>
+  <p id="hint" role="status" hidden></p></div>
+ <div class="row nowrap"><button id="use" class="pri grow" hidden></button><button id="manual" class="grow">Scrivi i codici</button><label class="btn grow">Da una foto<input type="file" id="photo" accept="image/*"></label></div>
+</section>
+<section id="giacenze" hidden>
+ <input id="q" type="search" placeholder="Cerca modello, nome, seriale o posizione" aria-label="Cerca">
+ <div class="row sp"><div class="row" id="filt"><button data-f="all">Tutti</button><button data-f="low">Sotto scorta</button><button data-f="x">Da posizionare</button></div><button id="csv">Esporta</button></div>
+ <div id="list" class="list"></div>
+</section>
+<section id="mappa" hidden>
+ <div class="row sp"><div class="row"><button id="zo" aria-label="Riduci">−</button><button id="zi" aria-label="Ingrandisci">+</button></div><button id="edit"></button></div>
+ <div id="tools" class="row" hidden><button data-add="shelf">+ Scaffale</button><button data-add="area">+ Area</button><button data-add="wall">+ Muro</button><button data-add="door">+ Porta</button><button id="undo">Annulla</button></div>
+ <div id="hlbar" hidden></div>
+ <div id="nomap" hidden><p>La pianta è vuota. Parti da uno schema con quattro scaffali e sistemalo com’è il tuo magazzino, oppure disegnala da zero.</p><div class="row"><button id="tpl" class="pri">Parti da uno schema</button><button id="blank">Disegna da zero</button></div></div>
+ <div class="mapcols"><div id="mapwrap"><svg id="map" role="group" aria-label="Pianta del magazzino"><g id="mg"></g><rect id="ghost" fill="none" stroke="#f36b1c" stroke-width=".15" stroke-dasharray=".4 .25" visibility="hidden"/></svg></div><div id="side"></div></div>
+</section>
+<section id="movimenti" hidden><div class="row sp"><h2>Movimenti</h2><button id="csvm">Esporta</button></div><div id="log" class="list"></div></section>
+</main>
+<nav aria-label="Sezioni">
+<a href="#scansiona"><svg viewBox="0 0 24 24"><path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5M8 8v8M12 8v8M16 8v8"/></svg>Scansiona</a>
+<a href="#giacenze"><svg viewBox="0 0 24 24"><path d="M3 8l9-5 9 5v9l-9 5-9-5zM3 8l9 5 9-5M12 13v9"/></svg>Giacenze</a>
+<a href="#mappa"><svg viewBox="0 0 24 24"><path d="M3 3h18v18H3zM7 7h4v10H7zM15 7h2v10h-2z"/></svg>Mappa</a>
+<a href="#movimenti"><svg viewBox="0 0 24 24"><path d="M4 8h15l-4-4M20 16H5l4 4"/></svg>Movimenti</a></nav>
+<dialog id="dlg" aria-label="Scheda"><div id="sheet"></div></dialog>
+<div id="toast" role="status" hidden></div>
+<script src="logic.js"></script><script src="app.js"></script></body></html>

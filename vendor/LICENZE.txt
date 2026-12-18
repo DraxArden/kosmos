@@ -1,0 +1,2 @@
+zxing.js, zxing_reader.wasm: zxing-wasm 2.1.2 (MIT, https://github.com/Sec-ant/zxing-wasm), basato su zxing-cpp (Apache-2.0).
+qrcode.js: QR Code Generator for JavaScript, Kazuhiko Arase (MIT).
